@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from backend.api import cascade_viz, alert_reasoning, trains_router, data_endpoints, simulation, inference_router
 from backend.db.session import get_db, test_database_connection
 from backend.db.migrations import run_migrations
+from backend.tigergraph.connection import tg_conn
 # Note: ML modules imported dynamically when needed
 
 logging.basicConfig(level=logging.INFO)
@@ -75,8 +76,16 @@ async def startup_event():
     
     import sys
     sys.stdout.reconfigure(encoding='utf-8', errors='replace') if hasattr(sys.stdout, 'reconfigure') else None
+    
+    logger.info("[DRISHTI] Connecting to TigerGraph...")
+    tg_conn.get_connection()
+    if tg_conn.is_connected:
+        logger.info("[DRISHTI] Connected to TigerGraph Cloud.")
+    else:
+        logger.warning("[DRISHTI] Failed to connect to TigerGraph. Graph features disabled.")
+        
     logger.info("[DRISHTI] PRODUCTION INTELLIGENCE ENGINE READY")
-    logger.info("[DRISHTI] Services: Telemetry | Cascade | Bayesian | CRS | Alert | WebSocket")
+    logger.info("[DRISHTI] Services: Telemetry | Cascade | Bayesian | CRS | Alert | WebSocket | TigerGraph")
 
 @app.on_event("shutdown")
 async def shutdown_event():
@@ -117,9 +126,21 @@ async def health():
             "data_ingestion": "operational",
         },
         "database": "ok",
+        "tigergraph": "connected" if tg_conn.is_connected else "disconnected",
         "websocket_connections": 0,
         "nodes_watched": 51,
         "trains_monitored": 127,
+    }
+
+@app.get("/api/health/tigergraph")
+async def health_tigergraph():
+    """Specific health check for TigerGraph DB"""
+    is_alive = tg_conn.test_connection()
+    return {
+        "status": "connected" if is_alive else "disconnected",
+        "host": tg_conn.host,
+        "graph": tg_conn.graphname,
+        "timestamp": datetime.now(timezone.utc).isoformat()
     }
 
 # ── DASHBOARD ENDPOINTS ────────────────────────────────────────────────────
